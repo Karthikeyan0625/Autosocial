@@ -1,0 +1,259 @@
+{
+  "name": "AutoSocial — Caption Generation",
+  "active": true,
+  "description": "Receives image analysis context (from image-analysis workflow OR direct FastAPI call). Generates platform-specific captions using GPT-4o. Writes captions to MySQL, then optionally triggers social-posting if post is already scheduled.",
+  "nodes": [
+
+    {
+      "id": "webhook-trigger",
+      "name": "Webhook: Receive Caption Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "webhookId": "caption-generation",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "caption-generation",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "notes": "Called by: (1) image-analysis workflow after vision analysis, OR (2) FastAPI /api/v1/ai/generate-caption directly. Payload: { user_id, post_id, analysis?, platform_targets?, tone?, brand_voice?, extra_context? }"
+    },
+
+    {
+      "id": "enrich-from-db",
+      "name": "FastAPI: Fetch Post Context from MySQL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [460, 300],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.FASTAPI_BASE_URL }}/api/v1/posts/{{ $json.body.post_id }}/context",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-Secret", "value": "={{ $env.N8N_INTERNAL_SECRET }}" }
+          ]
+        },
+        "options": { "timeout": 8000 }
+      },
+      "notes": "FastAPI returns: { user.brand_voice, post.platforms, post.scheduled_at, post.ai_prompt, user.plan }"
+    },
+
+    {
+      "id": "build-platform-list",
+      "name": "Build Platform Targets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300],
+      "parameters": {
+        "jsCode": "const inbound    = $('Webhook: Receive Caption Request').item.json.body;\nconst dbContext  = $input.item.json;\n\n// Merge: webhook payload wins over DB defaults\nconst platforms  = inbound.platform_targets\n  || dbContext.post?.platforms\n  || ['instagram', 'linkedin'];\n\nconst analysis   = inbound.analysis || dbContext.post?.media_analysis || {};\nconst brandVoice = inbound.brand_voice || dbContext.user?.brand_voice || 'professional and engaging';\nconst tone       = inbound.tone || 'inspirational';\nconst aiPrompt   = inbound.extra_context || dbContext.post?.ai_prompt || '';\n\nreturn platforms.map(platform => ({\n  json: {\n    user_id:     inbound.user_id,\n    post_id:     inbound.post_id,\n    platform,\n    analysis,\n    brand_voice: brandVoice,\n    tone,\n    ai_prompt:   aiPrompt,\n    scheduled_at: dbContext.post?.scheduled_at\n  }\n}));"
+      },
+      "notes": "Splits into one item per platform so captions are generated in parallel."
+    },
+
+    {
+      "id": "generate-captions",
+      "name": "OpenAI: Generate Platform Caption",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [900, 300],
+      "parameters": {
+        "resource": "chat",
+        "operation": "message",
+        "modelId": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "=You are an expert social media copywriter specialising in {{ $json.platform }} content. You write in a {{ $json.brand_voice }} voice.\n\nPlatform rules:\n- instagram: max 2200 chars, 3-5 relevant hashtags at end, use emojis naturally, conversational\n- facebook: max 500 chars for best reach, warm and community-oriented, 1-2 hashtags only\n- linkedin: max 700 chars, professional tone, insight-driven, end with a thought-provoking question, 3 hashtags max\n- twitter: max 270 chars (leave room for link), punchy, one hashtag max\n\nReturn ONLY a valid JSON object with these keys:\n- caption (string): the full ready-to-post caption\n- hashtags (array of strings, without #)\n- character_count (integer)\n- cta (string): call-to-action phrase used\n- alt_text (string): accessibility alt text for the media"
+            },
+            {
+              "role": "user",
+              "content": "=Write a {{ $json.tone }} caption for {{ $json.platform }}.\n\nImage context:\n{{ JSON.stringify($json.analysis) }}\n\nAdditional brief: {{ $json.ai_prompt || 'None' }}\n\nReturn the JSON object only."
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 800,
+          "temperature": 0.75,
+          "presencePenalty": 0.3
+        }
+      },
+      "credentials": {
+        "openAiApi": { "id": "openai-creds", "name": "OpenAI Production" }
+      }
+    },
+
+    {
+      "id": "parse-captions",
+      "name": "Parse Caption JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300],
+      "parameters": {
+        "jsCode": "const raw = $input.item.json.message.content;\nlet parsed;\ntry {\n  parsed = JSON.parse(raw.replace(/```json|```/g, '').trim());\n} catch (e) {\n  // Fallback: extract caption from plain text response\n  parsed = {\n    caption: raw.trim(),\n    hashtags: [],\n    character_count: raw.trim().length,\n    cta: '',\n    alt_text: ''\n  };\n}\n\nreturn [\n  {\n    json: {\n      user_id:    $input.item.json.user_id,\n      post_id:    $input.item.json.post_id,\n      platform:   $input.item.json.platform,\n      scheduled_at: $input.item.json.scheduled_at,\n      caption:    parsed.caption,\n      hashtags:   parsed.hashtags,\n      char_count: parsed.character_count,\n      cta:        parsed.cta,\n      alt_text:   parsed.alt_text\n    }\n  }\n];"
+      }
+    },
+
+    {
+      "id": "validate-length",
+      "name": "Validate Character Limits",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 300],
+      "parameters": {
+        "jsCode": "const limits = {\n  instagram: 2200,\n  facebook:  63206,\n  linkedin:  3000,\n  twitter:   280\n};\nconst { platform, caption, post_id } = $input.item.json;\nconst limit = limits[platform] || 2200;\n\nif (caption.length > limit) {\n  // Auto-truncate at word boundary\n  const truncated = caption.substring(0, limit - 1).replace(/\\s+\\S*$/, '') + '…';\n  return [{ json: { ...$input.item.json, caption: truncated, auto_truncated: true } }];\n}\nreturn [{ json: { ...$input.item.json, auto_truncated: false } }];"
+      }
+    },
+
+    {
+      "id": "save-captions-db",
+      "name": "FastAPI: Save Captions to MySQL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1560, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FASTAPI_BASE_URL }}/api/v1/posts/{{ $json.post_id }}/captions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-Secret", "value": "={{ $env.N8N_INTERNAL_SECRET }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"platform\": \"{{ $json.platform }}\",\n  \"caption\": {{ JSON.stringify($json.caption) }},\n  \"hashtags\": {{ JSON.stringify($json.hashtags) }},\n  \"alt_text\": {{ JSON.stringify($json.alt_text) }},\n  \"auto_truncated\": {{ $json.auto_truncated }}\n}",
+        "options": { "timeout": 8000 }
+      }
+    },
+
+    {
+      "id": "check-should-post",
+      "name": "Should Auto-Post Now?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1780, 300],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.scheduled_at }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ]
+        }
+      },
+      "notes": "If the post already has a scheduled_at, kick off the social-posting workflow immediately (for 'post now' requests)."
+    },
+
+    {
+      "id": "trigger-posting",
+      "name": "Trigger: Social Posting",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [2000, 220],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_BASE_URL }}/webhook/social-posting",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"user_id\": {{ $json.user_id }},\n  \"post_id\": {{ $json.post_id }}\n}"
+      }
+    },
+
+    {
+      "id": "webhook-response",
+      "name": "Respond: Captions Ready",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2000, 400],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"post_id\": {{ $('Webhook: Receive Caption Request').item.json.body.post_id }},\n  \"captions_generated\": true\n}",
+        "options": { "responseCode": 200 }
+      }
+    },
+
+    {
+      "id": "log-ai-usage",
+      "name": "FastAPI: Log AI Token Usage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1560, 480],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FASTAPI_BASE_URL }}/api/v1/internal/ai-log",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-Secret", "value": "={{ $env.N8N_INTERNAL_SECRET }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"user_id\": {{ $json.user_id }},\n  \"post_id\": {{ $json.post_id }},\n  \"model\": \"gpt-4o\",\n  \"prompt_tokens\": {{ $('OpenAI: Generate Platform Caption').item.json.usage.prompt_tokens || 0 }},\n  \"output_tokens\": {{ $('OpenAI: Generate Platform Caption').item.json.usage.completion_tokens || 0 }},\n  \"workflow\": \"caption-generation\"\n}"
+      }
+    }
+
+  ],
+
+  "connections": {
+    "Webhook: Receive Caption Request": {
+      "main": [[{ "node": "FastAPI: Fetch Post Context from MySQL", "type": "main", "index": 0 }]]
+    },
+    "FastAPI: Fetch Post Context from MySQL": {
+      "main": [[{ "node": "Build Platform Targets", "type": "main", "index": 0 }]]
+    },
+    "Build Platform Targets": {
+      "main": [[{ "node": "OpenAI: Generate Platform Caption", "type": "main", "index": 0 }]]
+    },
+    "OpenAI: Generate Platform Caption": {
+      "main": [[{ "node": "Parse Caption JSON", "type": "main", "index": 0 }]]
+    },
+    "Parse Caption JSON": {
+      "main": [[{ "node": "Validate Character Limits", "type": "main", "index": 0 }]]
+    },
+    "Validate Character Limits": {
+      "main": [
+        [{ "node": "FastAPI: Save Captions to MySQL", "type": "main", "index": 0 }],
+        [{ "node": "FastAPI: Log AI Token Usage", "type": "main", "index": 0 }]
+      ]
+    },
+    "FastAPI: Save Captions to MySQL": {
+      "main": [[{ "node": "Should Auto-Post Now?", "type": "main", "index": 0 }]]
+    },
+    "Should Auto-Post Now?": {
+      "true":  [[{ "node": "Trigger: Social Posting", "type": "main", "index": 0 }]],
+      "false": [[{ "node": "Respond: Captions Ready", "type": "main", "index": 0 }]]
+    },
+    "Trigger: Social Posting": {
+      "main": [[{ "node": "Respond: Captions Ready", "type": "main", "index": 0 }]]
+    }
+  },
+
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "retry-handler"
+  },
+
+  "meta": {
+    "instanceId": "autosocial-n8n-prod"
+  }
+}

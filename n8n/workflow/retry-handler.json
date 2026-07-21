@@ -1,0 +1,304 @@
+{
+  "name": "AutoSocial — Retry Handler & Error Recovery",
+  "active": true,
+  "description": "Global error workflow set as 'errorWorkflow' on all other AutoSocial workflows. Also triggered directly by FastAPI for failed scheduler jobs. Implements exponential backoff, dead-letter queue, admin alerts, and auto-retry for transient failures.",
+  "nodes": [
+
+    {
+      "id": "error-trigger",
+      "name": "Trigger: Workflow Error (Auto)",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [240, 280],
+      "notes": "n8n calls this automatically when any workflow with errorWorkflow='retry-handler' fails. Provides: { execution.id, execution.url, workflow.id, workflow.name, error.message, error.stack }"
+    },
+
+    {
+      "id": "webhook-trigger",
+      "name": "Webhook: Manual Retry Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 460],
+      "webhookId": "retry-handler",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "retry-handler",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "notes": "Called by FastAPI scheduler_service when a scheduler_job exceeds max_attempts or when user manually retries from dashboard. Payload: { post_id, user_id, workflow_name, error_message, attempt_number }"
+    },
+
+    {
+      "id": "normalize-error",
+      "name": "Normalize Error Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 360],
+      "parameters": {
+        "jsCode": "// Determine if triggered by errorTrigger or webhook\nconst isAutoError = $input.item.json.execution !== undefined;\n\nlet ctx;\nif (isAutoError) {\n  // From errorTrigger\n  ctx = {\n    source:        'auto_error',\n    workflow_name: $input.item.json.workflow?.name || 'unknown',\n    workflow_id:   $input.item.json.workflow?.id,\n    execution_id:  $input.item.json.execution?.id,\n    execution_url: $input.item.json.execution?.url,\n    error_message: $input.item.json.error?.message || 'Unknown error',\n    error_stack:   $input.item.json.error?.stack,\n    post_id:       null,\n    user_id:       null,\n    attempt:       1\n  };\n} else {\n  // From webhook (FastAPI manual retry)\n  const b = $input.item.json.body || {};\n  ctx = {\n    source:        'manual_retry',\n    workflow_name: b.workflow_name || 'social-posting',\n    workflow_id:   null,\n    execution_id:  null,\n    execution_url: null,\n    error_message: b.error_message || 'Manual retry requested',\n    error_stack:   null,\n    post_id:       b.post_id,\n    user_id:       b.user_id,\n    attempt:       b.attempt_number || 1\n  };\n}\n\n// Classify error type for routing\nconst msg = (ctx.error_message || '').toLowerCase();\nconst isTransient = (\n  msg.includes('timeout') ||\n  msg.includes('econnreset') ||\n  msg.includes('rate limit') ||\n  msg.includes('503') ||\n  msg.includes('502') ||\n  msg.includes('429') ||\n  msg.includes('network') ||\n  msg.includes('socket hang up')\n);\nconst isAuthError = (\n  msg.includes('401') ||\n  msg.includes('403') ||\n  msg.includes('token') ||\n  msg.includes('unauthorized') ||\n  msg.includes('forbidden')\n);\nconst isDuplicate = (\n  msg.includes('already published') ||\n  msg.includes('duplicate')\n);\n\nconst maxAttempts = 3;\nconst shouldRetry = isTransient && ctx.attempt < maxAttempts;\n\n// Exponential backoff: 30s, 2min, 8min\nconst backoffSeconds = Math.pow(4, ctx.attempt - 1) * 30;\n\nreturn [{\n  json: {\n    ...ctx,\n    is_transient:     isTransient,\n    is_auth_error:    isAuthError,\n    is_duplicate:     isDuplicate,\n    should_retry:     shouldRetry,\n    backoff_seconds:  backoffSeconds,\n    max_attempts:     maxAttempts,\n    timestamp:        new Date().toISOString()\n  }\n}];"
+      }
+    },
+
+    {
+      "id": "log-error-db",
+      "name": "FastAPI: Log Error to MySQL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [680, 360],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://thesis-coastline-kung.ngrok-free.dev/api/v1/internal/workflow-error",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-Secret", "value": "=change_me_internal_key" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"workflow_name\":  \"{{ $json.workflow_name }}\",\n  \"execution_id\":   {{ $json.execution_id ? JSON.stringify($json.execution_id) : 'null' }},\n  \"post_id\":        {{ $json.post_id || 'null' }},\n  \"user_id\":        {{ $json.user_id || 'null' }},\n  \"error_message\":  {{ JSON.stringify($json.error_message) }},\n  \"attempt\":        {{ $json.attempt }},\n  \"is_transient\":   {{ $json.is_transient }},\n  \"is_auth_error\":  {{ $json.is_auth_error }},\n  \"should_retry\":   {{ $json.should_retry }},\n  \"backoff_seconds\":{{ $json.backoff_seconds }}\n}",
+        "options": { "timeout": 5000 }
+      }
+    },
+
+    {
+      "id": "route-error-type",
+      "name": "Route by Error Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [900, 360],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": { "conditions": [{ "leftValue": "={{ $json.is_duplicate }}", "rightValue": true, "operator": { "type": "boolean", "operation": "equals" } }] },
+              "renameOutput": true, "outputKey": "duplicate"
+            },
+            {
+              "conditions": { "conditions": [{ "leftValue": "={{ $json.is_auth_error }}", "rightValue": true, "operator": { "type": "boolean", "operation": "equals" } }] },
+              "renameOutput": true, "outputKey": "auth_error"
+            },
+            {
+              "conditions": { "conditions": [{ "leftValue": "={{ $json.should_retry }}", "rightValue": true, "operator": { "type": "boolean", "operation": "equals" } }] },
+              "renameOutput": true, "outputKey": "retry"
+            },
+            {
+              "renameOutput": true, "outputKey": "dead_letter"
+            }
+          ]
+        }
+      }
+    },
+
+    {
+      "id": "handle-duplicate",
+      "name": "Handle: Duplicate — Mark Resolved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 180],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://thesis-coastline-kung.ngrok-free.dev/api/v1/internal/posts/{{ $json.post_id }}/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Secret", "value": "=change_me_internal_key" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"status\": \"published\", \"note\": \"Resolved: duplicate publish detected\" }"
+      },
+      "notes": "Post was already published — mark as published so scheduler doesn't retry infinitely."
+    },
+
+    {
+      "id": "handle-auth-error",
+      "name": "Handle: Auth Error — Deactivate Account",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 320],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://thesis-coastline-kung.ngrok-free.dev/api/v1/internal/social-accounts/deactivate-by-post/{{ $json.post_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Secret", "value": "=change_me_internal_key" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"reason\": \"auth_error\", \"error\": {{ JSON.stringify($json.error_message) }} }"
+      },
+      "notes": "Deactivates the social account token. Next: notify user to reconnect."
+    },
+
+    {
+      "id": "notify-reconnect",
+      "name": "Notify: Token Reconnection Required",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1340, 320],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://keerthiiii.app.n8n.cloud/webhook/sms-notification",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"user_id\": {{ $json.user_id || 0 }},\n  \"event\":   \"token_expiring\",\n  \"platform\": \"{{ $json.workflow_name }}\",\n  \"days_remaining\": 0\n}"
+      }
+    },
+
+    {
+      "id": "backoff-wait",
+      "name": "Wait: Exponential Backoff",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [1120, 460],
+      "parameters": {
+        "unit":   "seconds",
+        "amount": "={{ $json.backoff_seconds }}"
+      },
+      "notes": "Attempt 1→30s, Attempt 2→2min, Attempt 3→8min. After this, re-trigger the original workflow."
+    },
+
+    {
+      "id": "increment-attempt",
+      "name": "Increment Attempt Counter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 460],
+      "parameters": {
+        "jsCode": "return [{ json: { ...$input.item.json, attempt: $input.item.json.attempt + 1 } }];"
+      }
+    },
+
+    {
+      "id": "re-trigger-workflow",
+      "name": "Re-Trigger: Original Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1560, 460],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://keerthiiii.app.n8n.cloud/webhook/{{ $json.workflow_name === 'social-posting' ? 'social-posting' : ($json.workflow_name === 'image-analysis' ? 'image-analysis' : 'social-posting') }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"post_id\":        {{ $json.post_id || 0 }},\n  \"user_id\":        {{ $json.user_id || 0 }},\n  \"triggered_by\":   \"retry_handler\",\n  \"attempt_number\": {{ $json.attempt }}\n}"
+      },
+      "notes": "Re-triggers the failed workflow. The workflow picks up from MySQL state so no data is lost."
+    },
+
+    {
+      "id": "dead-letter-queue",
+      "name": "Dead Letter: Mark Post Failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 600],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://thesis-coastline-kung.ngrok-free.dev/api/v1/internal/posts/{{ $json.post_id }}/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Secret", "value": "=change_me_internal_key" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"status\": \"failed\",\n  \"error_message\": {{ JSON.stringify($json.error_message) }},\n  \"final_failure\": true\n}"
+      }
+    },
+
+    {
+      "id": "admin-alert",
+      "name": "Admin Alert: Telegram + Email",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1340, 600],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId":    "={{ $env.TELEGRAM_ALERT_CHAT_ID }}",
+        "text":      "=🚨 *AutoSocial DEAD LETTER*\n\n*Workflow:* `{{ $json.workflow_name }}`\n*Post ID:* {{ $json.post_id }}\n*Attempts:* {{ $json.attempt }}/{{ $json.max_attempts }}\n*Error:* `{{ $json.error_message.substring(0, 200) }}`\n*Time:* {{ $json.timestamp }}\n\n[Execution]({{ $json.execution_url || 'N/A' }})",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "credentials": {
+        "telegramApi": { "id": "telegram-bot-creds", "name": "AutoSocial Telegram Bot" }
+      }
+    },
+
+    {
+      "id": "notify-user-failure",
+      "name": "Notify User: Post Permanently Failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1560, 600],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://keerthiiii.app.n8n.cloud/webhook/sms-notification",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"user_id\":  {{ $json.user_id || 0 }},\n  \"post_id\":  {{ $json.post_id || 0 }},\n  \"event\":    \"post_failed\",\n  \"platform\": \"{{ $json.workflow_name }}\",\n  \"error\":    {{ JSON.stringify($json.error_message) }}\n}"
+      }
+    },
+
+    {
+      "id": "webhook-response",
+      "name": "Respond to Manual Retry Caller",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [680, 560],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"accepted\": true,\n  \"retry_scheduled\": {{ $('Normalize Error Context').item.json.should_retry }},\n  \"backoff_seconds\": {{ $('Normalize Error Context').item.json.backoff_seconds }}\n}",
+        "options": { "responseCode": 202 }
+      }
+    }
+
+  ],
+
+  "connections": {
+    "Trigger: Workflow Error (Auto)": {
+      "main": [[{ "node": "Normalize Error Context", "type": "main", "index": 0 }]]
+    },
+    "Webhook: Manual Retry Request": {
+      "main": [
+        [{ "node": "Respond to Manual Retry Caller", "type": "main", "index": 0 }],
+        [{ "node": "Normalize Error Context",        "type": "main", "index": 0 }]
+      ]
+    },
+    "Normalize Error Context": {
+      "main": [[{ "node": "FastAPI: Log Error to MySQL", "type": "main", "index": 0 }]]
+    },
+    "FastAPI: Log Error to MySQL": {
+      "main": [[{ "node": "Route by Error Type", "type": "main", "index": 0 }]]
+    },
+    "Route by Error Type": {
+      "duplicate":   [[{ "node": "Handle: Duplicate — Mark Resolved",       "type": "main", "index": 0 }]],
+      "auth_error":  [[{ "node": "Handle: Auth Error — Deactivate Account",  "type": "main", "index": 0 }]],
+      "retry":       [[{ "node": "Wait: Exponential Backoff",                "type": "main", "index": 0 }]],
+      "dead_letter": [[{ "node": "Dead Letter: Mark Post Failed",            "type": "main", "index": 0 }]]
+    },
+    "Handle: Auth Error — Deactivate Account": {
+      "main": [[{ "node": "Notify: Token Reconnection Required", "type": "main", "index": 0 }]]
+    },
+    "Wait: Exponential Backoff": {
+      "main": [[{ "node": "Increment Attempt Counter", "type": "main", "index": 0 }]]
+    },
+    "Increment Attempt Counter": {
+      "main": [[{ "node": "Re-Trigger: Original Workflow", "type": "main", "index": 0 }]]
+    },
+    "Dead Letter: Mark Post Failed": {
+      "main": [[{ "node": "Admin Alert: Telegram + Email", "type": "main", "index": 0 }]]
+    },
+    "Admin Alert: Telegram + Email": {
+      "main": [[{ "node": "Notify User: Post Permanently Failed", "type": "main", "index": 0 }]]
+    }
+  },
+
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+
+  "meta": {
+    "instanceId": "autosocial-n8n-prod"
+  }
+}

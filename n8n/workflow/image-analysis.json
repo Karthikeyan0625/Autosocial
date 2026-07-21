@@ -1,0 +1,277 @@
+{
+  "name": "AutoSocial — Image Analysis",
+  "active": true,
+  "description": "Triggered by FastAPI when a user uploads media. Sends image to OpenAI Vision, extracts labels/mood/colors, writes results back to MySQL via FastAPI internal endpoint, then triggers caption-generation workflow.",
+  "nodes": [
+
+    {
+      "id": "webhook-trigger",
+      "name": "Webhook: Receive Image Upload",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "webhookId": "image-analysis-trigger",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "image-analysis",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "{{ $env.FASTAPI_BASE_URL }}"
+        }
+      },
+      "notes": "FastAPI posts here from /api/v1/posts/upload-media after saving file to S3. Payload: { user_id, post_id, media_url, media_type, hmac_signature }"
+    },
+
+    {
+      "id": "validate-hmac",
+      "name": "Validate HMAC Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET;\nconst body = JSON.stringify($input.item.json.body);\nconst incoming = $input.item.json.headers['x-autosocial-signature'];\nconst expected = crypto\n  .createHmac('sha256', secret)\n  .update(body)\n  .digest('hex');\n\nif (!crypto.timingSafeEqual(Buffer.from(incoming), Buffer.from(expected))) {\n  throw new Error('HMAC signature mismatch — request rejected');\n}\n\nreturn [\n  {\n    json: {\n      user_id:    $input.item.json.body.user_id,\n      post_id:    $input.item.json.body.post_id,\n      media_url:  $input.item.json.body.media_url,\n      media_type: $input.item.json.body.media_type\n    }\n  }\n];"
+      },
+      "notes": "Rejects requests with invalid HMAC to ensure only FastAPI can trigger this workflow."
+    },
+
+    {
+      "id": "route-media-type",
+      "name": "Route: Image or Video?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [680, 300],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": false },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.media_type }}",
+                    "rightValue": "video",
+                    "operator": { "type": "string", "operation": "notContains" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "image"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.media_type }}",
+                    "rightValue": "video",
+                    "operator": { "type": "string", "operation": "contains" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "video"
+            }
+          ]
+        }
+      }
+    },
+
+    {
+      "id": "openai-vision",
+      "name": "OpenAI Vision: Analyse Image",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [900, 220],
+      "parameters": {
+        "resource": "chat",
+        "operation": "message",
+        "modelId": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a social media expert and visual content analyst. Analyse the image and return ONLY valid JSON with the following keys:\n- subject (string): main subject of the image\n- mood (string): one of [professional, playful, inspirational, calm, energetic, emotional]\n- dominant_colors (array of 3 hex strings)\n- scene_type (string): one of [product, portrait, landscape, infographic, event, food, lifestyle, abstract]\n- detected_text (string | null): any visible text in the image\n- content_tags (array of up to 8 keyword strings)\n- suggested_platforms (array): platforms this image suits best from [instagram, facebook, linkedin, twitter]\n- quality_score (integer 1-10): estimated visual quality\n- accessibility_alt_text (string): descriptive alt text for accessibility"
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "image_url",
+                  "image_url": {
+                    "url": "={{ $json.media_url }}",
+                    "detail": "high"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "Analyse this image for a social media post. Return the JSON as specified."
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 600,
+          "temperature": 0.2
+        }
+      },
+      "credentials": {
+        "openAiApi": { "id": "openai-creds", "name": "OpenAI Production" }
+      }
+    },
+
+    {
+      "id": "video-placeholder",
+      "name": "Video: Extract Thumbnail Metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 400],
+      "parameters": {
+        "jsCode": "// Video files: return placeholder analysis\n// In production, replace with AWS Rekognition / Google Video Intelligence\nreturn [\n  {\n    json: {\n      ...($input.item.json),\n      analysis: {\n        subject: 'Video content',\n        mood: 'energetic',\n        dominant_colors: ['#000000', '#ffffff', '#888888'],\n        scene_type: 'lifestyle',\n        detected_text: null,\n        content_tags: ['video', 'content'],\n        suggested_platforms: ['instagram', 'facebook'],\n        quality_score: 7,\n        accessibility_alt_text: 'Video post'\n      }\n    }\n  }\n];"
+      }
+    },
+
+    {
+      "id": "parse-vision-response",
+      "name": "Parse Vision JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 220],
+      "parameters": {
+        "jsCode": "const raw = $input.item.json.message.content;\nlet analysis;\ntry {\n  // Strip possible markdown fences\n  const cleaned = raw.replace(/```json|```/g, '').trim();\n  analysis = JSON.parse(cleaned);\n} catch (e) {\n  throw new Error('Failed to parse OpenAI Vision response: ' + raw);\n}\n\nreturn [\n  {\n    json: {\n      user_id:   $input.item.json.user_id  || $('validate-hmac').item.json.user_id,\n      post_id:   $input.item.json.post_id  || $('validate-hmac').item.json.post_id,\n      media_url: $input.item.json.media_url || $('validate-hmac').item.json.media_url,\n      analysis\n    }\n  }\n];"
+      }
+    },
+
+    {
+      "id": "merge-branches",
+      "name": "Merge Image + Video Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2,
+      "position": [1120, 380],
+      "parameters": {
+        "mode": "passThrough",
+        "output": "input1"
+      }
+    },
+
+    {
+      "id": "write-analysis-to-db",
+      "name": "FastAPI: Save Analysis to MySQL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1340, 300],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.FASTAPI_BASE_URL }}/api/v1/posts/{{ $json.post_id }}/media-analysis",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-Secret", "value": "={{ $env.N8N_INTERNAL_SECRET }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"analysis\": {{ JSON.stringify($json.analysis) }},\n  \"media_url\": \"{{ $json.media_url }}\"\n}",
+        "options": {
+          "timeout": 10000,
+          "retry": { "enabled": true, "maxTries": 3, "waitBetweenTries": 2000 }
+        }
+      }
+    },
+
+    {
+      "id": "trigger-caption-workflow",
+      "name": "Trigger: Caption Generation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1560, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_BASE_URL }}/webhook/caption-generation",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"user_id\": {{ $json.user_id }},\n  \"post_id\": {{ $json.post_id }},\n  \"analysis\": {{ JSON.stringify($json.analysis) }}\n}"
+      }
+    },
+
+    {
+      "id": "webhook-response",
+      "name": "Respond to FastAPI",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1780, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"post_id\": {{ $('validate-hmac').item.json.post_id }},\n  \"analysis_saved\": true,\n  \"caption_workflow_triggered\": true\n}",
+        "options": { "responseCode": 200 }
+      }
+    },
+
+    {
+      "id": "error-handler",
+      "name": "Error: Notify & Log",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1340, 500],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FASTAPI_BASE_URL }}/api/v1/internal/workflow-error",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"workflow\": \"image-analysis\",\n  \"error\": \"{{ $json.error.message }}\",\n  \"post_id\": {{ $('validate-hmac').item.json.post_id }}\n}"
+      }
+    }
+
+  ],
+
+  "connections": {
+    "Webhook: Receive Image Upload": {
+      "main": [[{ "node": "Validate HMAC Signature", "type": "main", "index": 0 }]]
+    },
+    "Validate HMAC Signature": {
+      "main": [[{ "node": "Route: Image or Video?", "type": "main", "index": 0 }]]
+    },
+    "Route: Image or Video?": {
+      "image": [[{ "node": "OpenAI Vision: Analyse Image", "type": "main", "index": 0 }]],
+      "video":  [[{ "node": "Video: Extract Thumbnail Metadata", "type": "main", "index": 0 }]]
+    },
+    "OpenAI Vision: Analyse Image": {
+      "main": [[{ "node": "Parse Vision JSON", "type": "main", "index": 0 }]]
+    },
+    "Parse Vision JSON": {
+      "main": [[{ "node": "Merge Image + Video Results", "type": "main", "index": 0 }]]
+    },
+    "Video: Extract Thumbnail Metadata": {
+      "main": [[{ "node": "Merge Image + Video Results", "type": "main", "index": 1 }]]
+    },
+    "Merge Image + Video Results": {
+      "main": [[{ "node": "FastAPI: Save Analysis to MySQL", "type": "main", "index": 0 }]]
+    },
+    "FastAPI: Save Analysis to MySQL": {
+      "main": [[{ "node": "Trigger: Caption Generation", "type": "main", "index": 0 }]]
+    },
+    "Trigger: Caption Generation": {
+      "main": [[{ "node": "Respond to FastAPI", "type": "main", "index": 0 }]]
+    }
+  },
+
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "retry-handler"
+  },
+
+  "meta": {
+    "instanceId": "autosocial-n8n-prod"
+  }
+}

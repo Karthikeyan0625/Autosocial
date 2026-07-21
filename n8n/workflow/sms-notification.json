@@ -1,0 +1,275 @@
+{
+  "name": "AutoSocial — SMS & Multi-Channel Notification",
+  "active": true,
+  "description": "Receives notification events from social-posting, retry-handler, or FastAPI directly. Routes to SMS (Twilio), WhatsApp (Twilio), Email (SMTP), or Telegram based on user preferences and event severity. Logs all notifications to MySQL.",
+  "nodes": [
+
+    {
+      "id": "webhook-trigger",
+      "name": "Webhook: Notification Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 400],
+      "webhookId": "sms-notification",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sms-notification",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "notes": "Payload: { user_id, user_phone, user_email, user_name, event, platform, post_id, post_url?, error?, telegram_chat_id? }\nEvents: post_published | post_failed | post_scheduled | token_expiring | weekly_report | system_alert"
+    },
+
+    {
+      "id": "respond-immediately",
+      "name": "Respond 202 Immediately",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [460, 240],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"accepted\": true }",
+        "options": { "responseCode": 202 }
+      },
+      "notes": "Respond immediately so the caller (social-posting) is not blocked by slow SMTP or Twilio API."
+    },
+
+    {
+      "id": "fetch-user-prefs",
+      "name": "FastAPI: Fetch User Notification Prefs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [460, 440],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://thesis-coastline-kung.ngrok-free.dev/api/v1/internal/users/{{ $json.body.user_id }}/notification-prefs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-Secret", "value": "=change_me_internal_key" }
+          ]
+        },
+        "options": { "timeout": 5000 }
+      },
+      "notes": "Returns: { sms_enabled, email_enabled, telegram_enabled, whatsapp_enabled, telegram_chat_id, phone, email }"
+    },
+
+    {
+      "id": "build-message",
+      "name": "Build Notification Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 440],
+      "parameters": {
+        "jsCode": "const ev      = $('Webhook: Notification Event').item.json.body;\nconst prefs   = $input.item.json;\nconst name    = ev.user_name || 'there';\nconst plat    = (ev.platform || '').charAt(0).toUpperCase() + (ev.platform || '').slice(1);\nconst postUrl = ev.post_url || '';\nconst err     = ev.error || 'Unknown error';\n\nconst templates = {\n  post_published: {\n    sms:      `✅ AutoSocial: Your post is LIVE on ${plat}! ${postUrl}`,\n    email_sub: `Your post is live on ${plat} 🎉`,\n    email_body: `Hi ${name},\\n\\nGreat news! Your post is now live on ${plat}.\\n\\n🔗 View it here: ${postUrl}\\n\\nKeep creating amazing content!\\n\\nAutoSocial AI`,\n    telegram:  `✅ *Post Published!*\\n\\n📱 Platform: *${plat}*\\n🔗 [View Post](${postUrl})`,\n    whatsapp:  `✅ AutoSocial: Your post is LIVE on ${plat}!\\n🔗 ${postUrl}`\n  },\n  post_failed: {\n    sms:       `❌ AutoSocial: Your ${plat} post failed. Please check your dashboard and retry.`,\n    email_sub: `Post failed on ${plat} — action needed`,\n    email_body: `Hi ${name},\\n\\nUnfortunately your post failed to publish on ${plat}.\\n\\n⚠️ Reason: ${err}\\n\\nPlease log in to retry:\\n${\"http://localhost:3000\"}/dashboard/posts\\n\\nAutoSocial AI`,\n    telegram:  `❌ *Post Failed on ${plat}*\\n\\n⚠️ ${err}\\n\\n[Retry in Dashboard](${\"http://localhost:3000\"}/dashboard/posts)`,\n    whatsapp:  `❌ AutoSocial: Your ${plat} post failed.\\nReason: ${err}`\n  },\n  post_scheduled: {\n    sms:       `🗓 AutoSocial: Post scheduled on ${plat} for ${ev.scheduled_at || 'soon'}.`,\n    email_sub: `Post scheduled on ${plat}`,\n    email_body: `Hi ${name},\\n\\nYour post has been scheduled on ${plat}.\\n\\n⏰ Scheduled for: ${ev.scheduled_at || 'soon'}\\n\\nAutoSocial AI`,\n    telegram:  `🗓 *Post Scheduled*\\n\\n📱 ${plat}\\n⏰ ${ev.scheduled_at || 'soon'}`,\n    whatsapp:  `🗓 AutoSocial: Post scheduled on ${plat} for ${ev.scheduled_at || 'soon'}.`\n  },\n  token_expiring: {\n    sms:       `⚠️ AutoSocial: Your ${plat} connection expires soon. Reconnect at ${\"http://localhost:3000\"}/settings/accounts`,\n    email_sub: `Action Required: Reconnect your ${plat} account`,\n    email_body: `Hi ${name},\\n\\nYour ${plat} access token expires in ${ev.days_remaining || 'a few'} days.\\n\\nReconnect here: ${\"http://localhost:3000\"}/settings/accounts\\n\\nAutoSocial AI`,\n    telegram:  `⚠️ *${plat} Token Expiring*\\n\\nDays remaining: ${ev.days_remaining || '?'}\\n[Reconnect](${\"http://localhost:3000\"}/settings/accounts)`,\n    whatsapp:  `⚠️ AutoSocial: Your ${plat} account needs reconnecting. Visit ${\"http://localhost:3000\"}/settings/accounts`\n  }\n};\n\nconst msg = templates[ev.event] || {\n  sms:       `AutoSocial: ${ev.event} event on ${plat}.`,\n  email_sub: `AutoSocial Notification: ${ev.event}`,\n  email_body: `Hi ${name},\\n\\nEvent: ${ev.event}\\nPlatform: ${plat}\\n\\nAutoSocial AI`,\n  telegram:  `📣 *AutoSocial*: ${ev.event} on ${plat}`,\n  whatsapp:  `AutoSocial: ${ev.event} on ${plat}.`\n};\n\nreturn [{\n  json: {\n    user_id:          ev.user_id,\n    post_id:          ev.post_id,\n    event:            ev.event,\n    platform:         plat,\n    phone:            ev.user_phone || prefs.phone,\n    email:            ev.user_email || prefs.email,\n    telegram_chat_id: ev.telegram_chat_id || prefs.telegram_chat_id,\n    sms_enabled:      prefs.sms_enabled ?? true,\n    email_enabled:    prefs.email_enabled ?? true,\n    telegram_enabled: prefs.telegram_enabled ?? false,\n    whatsapp_enabled: prefs.whatsapp_enabled ?? false,\n    msg_sms:          msg.sms,\n    msg_email_sub:    msg.email_sub,\n    msg_email_body:   msg.email_body,\n    msg_telegram:     msg.telegram,\n    msg_whatsapp:     msg.whatsapp\n  }\n}];"
+      }
+    },
+
+    {
+      "id": "send-sms",
+      "name": "Twilio: Send SMS",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [900, 280],
+      "parameters": {
+        "operation": "sendSms",
+        "from": "=+17653054539",
+        "to": "={{ $json.phone }}",
+        "message": "={{ $json.msg_sms }}"
+      },
+      "credentials": {
+        "twilioApi": { "id": "twilio-creds", "name": "Twilio Production" }
+      }
+    },
+
+    {
+      "id": "send-whatsapp",
+      "name": "Twilio: Send WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 420],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.twilio.com/2010-04-01/Accounts/{{ $env.TWILIO_ACCOUNT_SID }}/Messages.json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "From", "value": "=+17653054539" },
+            { "name": "To",   "value": "=whatsapp:{{ $json.phone }}" },
+            { "name": "Body", "value": "={{ $json.msg_whatsapp }}" }
+          ]
+        }
+      },
+      "credentials": {
+        "httpBasicAuth": { "id": "twilio-basic-auth", "name": "Twilio Basic Auth" }
+      }
+    },
+
+    {
+      "id": "send-email",
+      "name": "Send Email via SMTP",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [900, 560],
+      "parameters": {
+        "fromEmail":   "=autosocial@gmail.com",
+        "fromName":    "AutoSocial AI",
+        "toEmail":     "={{ $json.email }}",
+        "subject":     "={{ $json.msg_email_sub }}",
+        "emailFormat": "text",
+        "text":        "={{ $json.msg_email_body }}"
+      },
+      "credentials": {
+        "smtp": { "id": "smtp-creds", "name": "Gmail SMTP" }
+      }
+    },
+
+    {
+      "id": "send-telegram",
+      "name": "Telegram: Send Message",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [900, 700],
+      "parameters": {
+        "operation":  "sendMessage",
+        "chatId":     "={{ $json.telegram_chat_id }}",
+        "text":       "={{ $json.msg_telegram }}",
+        "additionalFields": {
+          "parse_mode":               "Markdown",
+          "disable_web_page_preview": false
+        }
+      },
+      "credentials": {
+        "telegramApi": { "id": "telegram-bot-creds", "name": "AutoSocial Telegram Bot" }
+      }
+    },
+
+    {
+      "id": "gate-sms",
+      "name": "Gate: SMS Enabled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [760, 280],
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            { "leftValue": "={{ $json.sms_enabled }}", "rightValue": true, "operator": { "type": "boolean", "operation": "equals" } },
+            { "leftValue": "={{ $json.phone }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty" } }
+          ]
+        }
+      }
+    },
+
+    {
+      "id": "gate-whatsapp",
+      "name": "Gate: WhatsApp Enabled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [760, 420],
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            { "leftValue": "={{ $json.whatsapp_enabled }}", "rightValue": true, "operator": { "type": "boolean", "operation": "equals" } },
+            { "leftValue": "={{ $json.phone }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty" } }
+          ]
+        }
+      }
+    },
+
+    {
+      "id": "gate-email",
+      "name": "Gate: Email Enabled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [760, 560],
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            { "leftValue": "={{ $json.email_enabled }}", "rightValue": true, "operator": { "type": "boolean", "operation": "equals" } },
+            { "leftValue": "={{ $json.email }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty" } }
+          ]
+        }
+      }
+    },
+
+    {
+      "id": "gate-telegram",
+      "name": "Gate: Telegram Enabled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [760, 700],
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            { "leftValue": "={{ $json.telegram_enabled }}", "rightValue": true, "operator": { "type": "boolean", "operation": "equals" } },
+            { "leftValue": "={{ $json.telegram_chat_id }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty" } }
+          ]
+        }
+      }
+    },
+
+    {
+      "id": "log-notifications",
+      "name": "FastAPI: Log Notifications to MySQL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 490],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://thesis-coastline-kung.ngrok-free.dev/api/v1/internal/notification-log",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-Secret", "value": "=change_me_internal_key" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"user_id\":  {{ $('Build Notification Message').item.json.user_id }},\n  \"post_id\":  {{ $('Build Notification Message').item.json.post_id || 'null' }},\n  \"event\":    \"{{ $('Build Notification Message').item.json.event }}\",\n  \"channels_sent\": {\n    \"sms\":      {{ $('Build Notification Message').item.json.sms_enabled }},\n    \"email\":    {{ $('Build Notification Message').item.json.email_enabled }},\n    \"telegram\": {{ $('Build Notification Message').item.json.telegram_enabled }},\n    \"whatsapp\": {{ $('Build Notification Message').item.json.whatsapp_enabled }}\n  },\n  \"status\": \"sent\"\n}"
+      }
+    }
+
+  ],
+
+  "connections": {
+    "Webhook: Notification Event": {
+      "main": [
+        [{ "node": "Respond 202 Immediately",                    "type": "main", "index": 0 }],
+        [{ "node": "FastAPI: Fetch User Notification Prefs",     "type": "main", "index": 0 }]
+      ]
+    },
+    "FastAPI: Fetch User Notification Prefs": {
+      "main": [[{ "node": "Build Notification Message", "type": "main", "index": 0 }]]
+    },
+    "Build Notification Message": {
+      "main": [
+        [{ "node": "Gate: SMS Enabled?",       "type": "main", "index": 0 }],
+        [{ "node": "Gate: WhatsApp Enabled?",  "type": "main", "index": 0 }],
+        [{ "node": "Gate: Email Enabled?",     "type": "main", "index": 0 }],
+        [{ "node": "Gate: Telegram Enabled?",  "type": "main", "index": 0 }]
+      ]
+    },
+    "Gate: SMS Enabled?":      { "true": [[{ "node": "Twilio: Send SMS",           "type": "main", "index": 0 }]] },
+    "Gate: WhatsApp Enabled?": { "true": [[{ "node": "Twilio: Send WhatsApp",      "type": "main", "index": 0 }]] },
+    "Gate: Email Enabled?":    { "true": [[{ "node": "Send Email via SMTP",         "type": "main", "index": 0 }]] },
+    "Gate: Telegram Enabled?": { "true": [[{ "node": "Telegram: Send Message",     "type": "main", "index": 0 }]] },
+    "Twilio: Send SMS":           { "main": [[{ "node": "FastAPI: Log Notifications to MySQL", "type": "main", "index": 0 }]] },
+    "Twilio: Send WhatsApp":      { "main": [[{ "node": "FastAPI: Log Notifications to MySQL", "type": "main", "index": 0 }]] },
+    "Send Email via SMTP":        { "main": [[{ "node": "FastAPI: Log Notifications to MySQL", "type": "main", "index": 0 }]] },
+    "Telegram: Send Message":     { "main": [[{ "node": "FastAPI: Log Notifications to MySQL", "type": "main", "index": 0 }]] }
+  },
+
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "retry-handler"
+  },
+
+  "meta": {
+    "instanceId": "autosocial-n8n-prod"
+  }
+}

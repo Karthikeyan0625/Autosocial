@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AutoSocial AI — Social Media Automation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="main.css">
+</head>
+<body>
+
+<!-- ─── TOAST CONTAINER ─── -->
+<div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+<!-- ─── MOBILE NAV OVERLAY ─── -->
+<div id="mobileNavOverlay" class="mobile-nav-overlay" onclick="closeMobileNav()"></div>
+<div id="mobileNavSheet" class="mobile-nav-sheet" role="navigation" aria-label="Mobile navigation">
+  <button class="mobile-nav-item active" id="mobileTabDashboard"  onclick="switchTab('dashboard'); closeMobileNav()">
+    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+    Dashboard
+  </button>
+  <button class="mobile-nav-item" id="mobileTabCreate"    onclick="switchTab('create'); closeMobileNav()">
+    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    Create post
+  </button>
+  <button class="mobile-nav-item" id="mobileTabSchedule"  onclick="switchTab('schedule'); closeMobileNav()">
+    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+    Schedule
+  </button>
+  <button class="mobile-nav-item" id="mobileTabHistory"   onclick="switchTab('history'); closeMobileNav()">
+    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+    Post history
+  </button>
+  <button class="mobile-nav-item" id="mobileTabAnalytics" onclick="switchTab('analytics'); closeMobileNav()">
+    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 20V10M9 20V4M14 20v-6M19 20v-9"/></svg>
+    Analytics
+  </button>
+  <button class="mobile-nav-item" id="mobileTabSettings"  onclick="switchTab('settings'); closeMobileNav()">
+    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M2 12h2M20 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+    Settings
+  </button>
+  <div style="border-top:1px solid var(--border);margin-top:0.5rem;padding-top:0.5rem">
+    <button class="mobile-nav-item" onclick="logout(); closeMobileNav()">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+      Sign out
+    </button>
+  </div>
+</div>
+
+<!-- ═══════════════════ LANDING PAGE ═══ -->
+<div id="page-landing" class="page page-landing">
+
+  <nav class="topnav" role="navigation" aria-label="Main navigation">
+    <div class="topnav-inner">
+      <a href="#" class="nav-logo" onclick="showPage('landing'); return false;" aria-label="AutoSocial AI home">
+        <div class="logo-mark" aria-hidden="true">
+          <svg width="16" height="16" fill="none" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="white"/></svg>
+        </div>
+        <span class="logo-text">AutoSocial <em>AI</em></span>
+      </a>
+      <div class="nav-links-public">
+        <a href="#features">Features</a>
+        <a href="#stats">Why us</a>
+        <button class="btn-ghost btn-sm" onclick="showPage('login')">Sign in</button>
+        <button class="btn-primary btn-sm" onclick="showPage('register')">Start free</button>
+      </div>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-eyebrow" aria-label="Product category">
+      <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      AI-powered social media automation
+    </div>
+    <h1 class="hero-title">Automate your<br>social presence.<br><em>Grow every day.</em></h1>
+    <p class="hero-sub">Upload once, publish everywhere. AutoSocial AI crafts platform-perfect captions in Tamil and English, schedules posts intelligently, and notifies you after every publish.</p>
+    <div class="hero-cta">
+      <button class="btn-primary btn-lg" onclick="showPage('register')">Start for free</button>
+      <button class="btn-ghost btn-lg" onclick="showPage('login')">Sign in to your account</button>
+    </div>
+    <div class="hero-platforms">
+      <span>Works with</span>
+      <div class="platform-pills">
+        <span class="pill insta">Instagram</span>
+        <span class="pill fb">Facebook</span>
+        <span class="pill li">LinkedIn</span>
+        <span class="pill tw">Twitter/X</span>
+        <span class="pill yt">YouTube</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="features" id="features">
+    <div class="section-eyebrow">Features</div>
+    <h2 class="section-title">Everything you need to<br>dominate social media</h2>
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2"/><path d="M12 8v4l3 3"/></svg>
+        </div>
+        <h3>AI caption generation</h3>
+        <p>Platform-specific captions in Tamil and English, crafted for maximum engagement. Each platform gets its own tone, length, and style.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        </div>
+        <h3>Smart scheduling</h3>
+        <p>AI suggests optimal posting times per platform. Schedule single posts, 10-day campaigns, or recurring content in one setup.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3L8 21M16 3l-2 18"/></svg>
+        </div>
+        <h3>Hashtag intelligence</h3>
+        <p>Auto-generate trending, niche, and branded hashtags optimised per platform — tuned for maximum reach and discoverability.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 9.81a19.79 19.79 0 01-3.07-8.7A2 2 0 012 .18h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L6.09 8.09a16 16 0 006.29 6.29l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7a2 2 0 011.72 2.02z"/></svg>
+        </div>
+        <h3>SMS notifications</h3>
+        <p>Instant SMS alerts after each post goes live. Never miss a confirmation — receive real-time updates for every platform publish.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </div>
+        <h3>Content moderation</h3>
+        <p>AI scans every post for policy violations before publishing, protecting your brand and accounts from accidental rule breaches.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3"/></svg>
+        </div>
+        <h3>Auto-retry system</h3>
+        <p>Failed posts automatically retry with smart backoff — your content always gets published, even when platform APIs are temporarily unavailable.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="stats-band" id="stats" aria-label="Key statistics">
+    <div class="stats-band-inner">
+      <div class="stat"><span class="stat-num">10×</span><span>Faster posting</span></div>
+      <div class="stat"><span class="stat-num">5</span><span>Platforms at once</span></div>
+      <div class="stat"><span class="stat-num">2</span><span>Languages supported</span></div>
+      <div class="stat"><span class="stat-num">100%</span><span>Automated workflow</span></div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="footer-logo"><div class="footer-dot"></div>AutoSocial AI</div>
+    <p>© 2025 AutoSocial AI. Built with care in Tamil Nadu, India.</p>
+  </footer>
+</div>
+
+<!-- ═══════════════════ LOGIN PAGE ═══ -->
+<div id="page-login" class="page auth-page">
+  <nav class="topnav" aria-label="Authentication navigation">
+    <div class="topnav-inner">
+      <a href="#" class="nav-logo" onclick="showPage('landing'); return false;" aria-label="AutoSocial AI home">
+        <div class="logo-mark" aria-hidden="true"><svg width="16" height="16" fill="none" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="white"/></svg></div>
+        <span class="logo-text">AutoSocial <em>AI</em></span>
+      </a>
+    </div>
+  </nav>
+  <div class="auth-split">
+    <div class="auth-brand" aria-hidden="true">
+      <div class="auth-brand-inner">
+        <h2>Welcome back,<br>creator.</h2>
+        <p>Your AI-powered social media command centre awaits. Pick up exactly where you left off.</p>
+        <div class="auth-quote">
+          <blockquote>"Saved me 20 hours a week on social media!"</blockquote>
+          <cite>— Priya K., Digital Marketer</cite>
+        </div>
+      </div>
+    </div>
+    <div class="auth-form-side">
+      <div class="auth-form-wrap">
+        <h2>Sign in to your account</h2>
+        <p class="auth-sub">Don't have an account? <a href="#" onclick="showPage('register')">Start free →</a></p>
+        <div class="form-group">
+          <label for="loginEmail">Email address</label>
+          <input type="email" id="loginEmail" placeholder="you@example.com" class="input-field" autocomplete="email">
+        </div>
+        <div class="form-group">
+          <label for="loginPassword"><span>Password</span><a href="#" class="form-hint-link">Forgot password?</a></label>
+          <input type="password" id="loginPassword" placeholder="Enter your password" class="input-field" autocomplete="current-password">
+        </div>
+        <button class="btn-primary btn-block" id="loginBtn" onclick="handleLogin()">Sign in</button>
+        <div class="divider-or">or continue with</div>
+        <button class="btn-oauth" onclick="window.location.href='http://localhost:8000/api/v1/auth/google'">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>
+          Continue with Google
+        </button>
+        <p class="form-note">By signing in, you agree to our Terms of Service and Privacy Policy.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ REGISTER PAGE ═══ -->
+<div id="page-register" class="page auth-page">
+  <nav class="topnav" aria-label="Authentication navigation">
+    <div class="topnav-inner">
+      <a href="#" class="nav-logo" onclick="showPage('landing'); return false;" aria-label="AutoSocial AI home">
+        <div class="logo-mark" aria-hidden="true"><svg width="16" height="16" fill="none" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="white"/></svg></div>
+        <span class="logo-text">AutoSocial <em>AI</em></span>
+      </a>
+    </div>
+  </nav>
+  <div class="auth-split">
+    <div class="auth-brand" aria-hidden="true">
+      <div class="auth-brand-inner">
+        <h2>Start automating today.</h2>
+        <p>Free plan includes 10 posts/month. No credit card required.</p>
+        <div class="feature-list-auth">
+          <div class="feat-item"><div class="feat-check"><svg width="10" height="10" fill="none" stroke="white" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>AI caption generation</div>
+          <div class="feat-item"><div class="feat-check"><svg width="10" height="10" fill="none" stroke="white" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>5 platform support</div>
+          <div class="feat-item"><div class="feat-check"><svg width="10" height="10" fill="none" stroke="white" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>SMS notifications</div>
+          <div class="feat-item"><div class="feat-check"><svg width="10" height="10" fill="none" stroke="white" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>Smart scheduling</div>
+        </div>
+      </div>
+    </div>
+    <div class="auth-form-side">
+      <div class="auth-form-wrap">
+        <h2>Create your free account</h2>
+        <p class="auth-sub">Already have an account? <a href="#" onclick="showPage('login')">Sign in →</a></p>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="regFirstName">First name</label>
+            <input type="text" id="regFirstName" placeholder="Arjun" class="input-field" autocomplete="given-name">
+          </div>
+          <div class="form-group">
+            <label for="regLastName">Last name</label>
+            <input type="text" id="regLastName" placeholder="Kumar" class="input-field" autocomplete="family-name">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="regEmail">Email address</label>
+          <input type="email" id="regEmail" placeholder="you@example.com" class="input-field" autocomplete="email">
+        </div>
+        <div class="form-group">
+          <label for="regPhone">Mobile number <span style="font-weight:400;color:var(--text-3)">(for SMS alerts)</span></label>
+          <input type="tel" id="regPhone" placeholder="+91 98765 43210" class="input-field" autocomplete="tel">
+        </div>
+        <div class="form-group">
+          <label for="regPassword">Password</label>
+          <input type="password" id="regPassword" placeholder="Min 8 characters" class="input-field" autocomplete="new-password">
+        </div>
+        <button class="btn-primary btn-block" id="registerBtn" onclick="handleRegister()">Create account</button>
+        <div class="divider-or">or continue with</div>
+        <button class="btn-oauth" onclick="window.location.href='http://localhost:8000/api/v1/auth/google'">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>
+          Continue with Google
+        </button>
+        <p class="form-note">By creating an account, you agree to our Terms of Service and Privacy Policy.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ DASHBOARD ═══ -->
+<div id="page-dashboard" class="page dashboard-page">
+
+  <!-- Top Navigation -->
+  <nav class="topnav" role="navigation" aria-label="App navigation">
+    <div class="topnav-inner">
+      <a href="#" class="nav-logo" aria-label="AutoSocial AI home">
+        <div class="logo-mark" aria-hidden="true"><svg width="16" height="16" fill="none" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="white"/></svg></div>
+        <span class="logo-text">AutoSocial <em>AI</em></span>
+      </a>
+      <div class="nav-links-app" role="tablist">
+        <button class="nav-tab active" id="navTabDashboard"  role="tab" aria-selected="true"  onclick="switchTab('dashboard')" aria-controls="tab-dashboard">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          Dashboard
+        </button>
+        <button class="nav-tab" id="navTabCreate"    role="tab" aria-selected="false" onclick="switchTab('create')" aria-controls="tab-create">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          Create post
+        </button>
+        <button class="nav-tab" id="navTabSchedule"  role="tab" aria-selected="false" onclick="switchTab('schedule')" aria-controls="tab-schedule">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+          Schedule
+        </button>
+        <button class="nav-tab" id="navTabHistory"   role="tab" aria-selected="false" onclick="switchTab('history')" aria-controls="tab-history">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+          Post history
+        </button>
+        <button class="nav-tab" id="navTabAnalytics" role="tab" aria-selected="false" onclick="switchTab('analytics')" aria-controls="tab-analytics">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M9 20V4M14 20v-6M19 20v-9"/></svg>
+          Analytics
+        </button>
+        <button class="nav-tab" id="navTabSettings"  role="tab" aria-selected="false" onclick="switchTab('settings')" aria-controls="tab-settings">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M2 12h2M20 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+          Settings
+        </button>
+      </div>
+      <div class="nav-user-area">
+        <button class="nav-new-post" onclick="switchTab('create')" aria-label="Create new post">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          New post
+        </button>
+        <span class="nav-user-name" id="navUserName">User</span>
+        <div class="nav-avatar" id="navAvatar" title="User menu" aria-label="User avatar">U</div>
+        <button class="btn-ghost btn-sm" onclick="logout()" title="Sign out" aria-label="Sign out">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+        </button>
+      </div>
+      <button class="nav-hamburger" onclick="openMobileNav()" aria-label="Open navigation menu" aria-expanded="false" id="hamburgerBtn">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </nav>
+
+  <main class="dash-main" role="main">
+
+    <!-- ── DASHBOARD HOME ── -->
+    <div id="tab-dashboard" class="tab-content active" role="tabpanel" aria-labelledby="navTabDashboard">
+      <div class="page-header">
+        <div>
+          <h1 id="dashGreeting">Good morning</h1>
+          <p id="dashSubtitle">Here's your social media overview for today.</p>
+        </div>
+        <div class="page-header-actions">
+          <button class="btn-primary" onclick="switchTab('create')">
+            <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            New post
+          </button>
+        </div>
+      </div>
+
+      <!-- Stats row — populated from API or empty state -->
+      <div class="dash-stats" id="dashStatsRow">
+        <div class="stat-card">
+          <div class="stat-card-label">Total posts</div>
+          <div class="stat-card-val" id="statTotalPosts">—</div>
+          <div class="stat-card-sub" id="statTotalPostsSub">Connect to see data</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-label">Scheduled</div>
+          <div class="stat-card-val" id="statScheduled">—</div>
+          <div class="stat-card-sub" id="statScheduledSub">No upcoming posts</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-label">Avg. engagement</div>
+          <div class="stat-card-val" id="statEngagement">—</div>
+          <div class="stat-card-sub" id="statEngagementSub">Publish posts to track</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-label">Failed posts</div>
+          <div class="stat-card-val" id="statFailed">—</div>
+          <div class="stat-card-sub" id="statFailedSub">None to retry</div>
+        </div>
+      </div>
+
+      <div class="dash-two-col">
+        <!-- Upcoming posts -->
+        <div class="card">
+          <div class="card-title">
+            Upcoming posts
+            <a href="#" onclick="switchTab('schedule'); return false;">View schedule →</a>
+          </div>
+          <div id="upcomingListContainer">
+            <div class="empty-state">
+              <div class="empty-state-icon">
+                <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+              </div>
+              <h4>No posts scheduled</h4>
+              <p>Create your first post and schedule it to see it here.</p>
+              <button class="btn-primary btn-sm" onclick="switchTab('create')">Create a post</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Platform performance -->
+        <div class="card">
+          <div class="card-title">Platform performance</div>
+          <div id="platformPerfContainer">
+            <div class="empty-state">
+              <div class="empty-state-icon">
+                <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 20V10M9 20V4M14 20v-6M19 20v-9"/></svg>
+              </div>
+              <h4>No data yet</h4>
+              <p>Publish posts to see platform performance here.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dash-two-col">
+        <!-- Recent activity -->
+        <div class="card">
+          <div class="card-title">Recent activity</div>
+          <div id="activityContainer">
+            <div class="empty-state">
+              <div class="empty-state-icon">
+                <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+              </div>
+              <h4>No recent activity</h4>
+              <p>Activity from your published and scheduled posts will appear here.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Account connections -->
+        <div class="card">
+          <div class="card-title">
+            Connected platforms
+            <a href="#" onclick="switchTab('settings'); return false;">Manage →</a>
+          </div>
+          <div class="connected-list" id="connectedPlatformsList">
+            <div class="connected-item">
+              <div class="platform-dot" style="background:var(--ig)"></div>
+              <span class="connected-item-name">Instagram</span>
+              <span class="badge badge-gray">Not connected</span>
+              <button class="btn-primary btn-sm" onclick="switchTab('settings')">Connect</button>
+            </div>
+            <div class="connected-item">
+              <div class="platform-dot" style="background:var(--fb)"></div>
+              <span class="connected-item-name">Facebook</span>
+              <span class="badge badge-gray">Not connected</span>
+              <button class="btn-primary btn-sm" onclick="switchTab('settings')">Connect</button>
+            </div>
+            <div class="connected-item">
+              <div class="platform-dot" style="background:var(--li)"></div>
+              <span class="connected-item-name">LinkedIn</span>
+              <span class="badge badge-gray">Not connected</span>
+              <button class="btn-primary btn-sm" onclick="switchTab('settings')">Connect</button>
+            </div>
+            <div class="connected-item">
+              <div class="platform-dot" style="background:var(--tw)"></div>
+              <span class="connected-item-name">Twitter/X</span>
+              <span class="badge badge-gray">Not connected</span>
+              <button class="btn-primary btn-sm" onclick="switchTab('settings')">Connect</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── CREATE POST ── -->
+    <div id="tab-create" class="tab-content" role="tabpanel" aria-labelledby="navTabCreate">
+      <div class="page-header">
+        <div>
+          <h1>Create post</h1>
+          <p>Compose, preview, and publish or schedule across platforms.</p>
+        </div>
+      </div>
+
+      <div class="create-layout">
+        <!-- Left: form -->
+        <div>
+
+          <!-- Content type selector -->
+          <div class="card" style="margin-bottom:1.25rem">
+            <div class="step-label"><span class="step-num">1</span> Content type</div>
+            <div class="content-type-tabs" id="contentTypeTabs">
+              <button class="ctype-tab active" data-type="image" onclick="selectContentType('image', this)">
+                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                Image post
+              </button>
+              <button class="ctype-tab" data-type="text" onclick="selectContentType('text', this)">
+                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="15" y2="18"/></svg>
+                Text only
+              </button>
+              <button class="ctype-tab" data-type="image-text" onclick="selectContentType('image-text', this)">
+                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="15" x2="21" y2="15"/><path d="M3 18h18"/></svg>
+                Image + text
+              </button>
+              <button class="ctype-tab" data-type="carousel" onclick="selectContentType('carousel', this)">
+                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="2"/><path d="M17 7V5a2 2 0 00-2-2H9a2 2 0 00-2 2v2"/></svg>
+                Carousel
+              </button>
+            </div>
+          </div>
+
+          <!-- Media upload -->
+          <div class="card" style="margin-bottom:1.25rem" id="mediaSection">
+            <div class="step-label"><span class="step-num">2</span> <span id="mediaStepLabel">Upload image</span></div>
+            <!-- Single image -->
+            <div id="singleImageUpload">
+              <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()"
+                   ondragover="handleDragOver(event)" ondrop="handleDrop(event)" aria-label="Upload image">
+                <div class="upload-icon" aria-hidden="true">
+                  <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                </div>
+                <h4>Drop your image here</h4>
+                <p>PNG, JPG, GIF, WEBP — max 10 MB</p>
+                <button class="btn-ghost btn-sm" style="pointer-events:none">Browse files</button>
+              </div>
+              <img id="uploadPreview" class="upload-preview hidden" alt="Post image preview" style="margin-top:0.75rem">
+              <input type="file" id="fileInput" accept="image/*" class="hidden" onchange="handleFileSelect(event)">
+            </div>
+            <!-- Carousel slots -->
+            <div id="carouselUpload" class="hidden">
+              <p style="font-size:0.82rem;color:var(--text-3);margin-bottom:0.6rem">Add up to 10 images. Drag to reorder.</p>
+              <div class="img-slots" id="imgSlots">
+                <div class="img-slot" onclick="triggerSlotUpload(0)">
+                  <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                  <span class="img-slot-num">1</span>
+                </div>
+                <div class="img-slot" onclick="triggerSlotUpload(1)"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="img-slot-num">2</span></div>
+                <div class="img-slot" onclick="triggerSlotUpload(2)"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="img-slot-num">3</span></div>
+                <div class="img-slot" onclick="triggerSlotUpload(3)"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="img-slot-num">4</span></div>
+              </div>
+              <input type="file" id="slotFileInput" accept="image/*" class="hidden" onchange="handleSlotFileSelect(event)">
+            </div>
+            <!-- AI analysis result -->
+            <div id="aiAnalysis" class="hidden">
+              <div class="ai-box" id="aiBox">
+                <div class="ai-analyzing" id="aiAnalyzing">
+                  <div class="ai-spinner" aria-hidden="true"></div>
+                  Analysing image…
+                </div>
+                <div id="aiResult" class="hidden">
+                  <div class="ai-label">AI analysis</div>
+                  <p class="ai-description" id="aiDescription"></p>
+                  <div class="ai-tags" id="aiTags"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Platforms -->
+          <div class="card" style="margin-bottom:1.25rem">
+            <div class="step-label"><span class="step-num">3</span> Select platforms</div>
+            <div class="platforms-grid" id="platformsGrid">
+              <label class="platform-check" id="check-instagram">
+                <input type="checkbox" name="platform" value="instagram" onchange="onPlatformChange(this)">
+                <span style="width:8px;height:8px;background:var(--ig);border-radius:50%;flex-shrink:0"></span>
+                Instagram
+              </label>
+              <label class="platform-check" id="check-facebook">
+                <input type="checkbox" name="platform" value="facebook" onchange="onPlatformChange(this)">
+                <span style="width:8px;height:8px;background:var(--fb);border-radius:50%;flex-shrink:0"></span>
+                Facebook
+              </label>
+              <label class="platform-check" id="check-linkedin">
+                <input type="checkbox" name="platform" value="linkedin" onchange="onPlatformChange(this)">
+                <span style="width:8px;height:8px;background:var(--li);border-radius:50%;flex-shrink:0"></span>
+                LinkedIn
+              </label>
+              <label class="platform-check" id="check-twitter">
+                <input type="checkbox" name="platform" value="twitter" onchange="onPlatformChange(this)">
+                <span style="width:8px;height:8px;background:var(--tw);border-radius:50%;flex-shrink:0"></span>
+                Twitter/X
+              </label>
+              <label class="platform-check" id="check-youtube">
+                <input type="checkbox" name="platform" value="youtube" onchange="onPlatformChange(this)">
+                <span style="width:8px;height:8px;background:var(--yt);border-radius:50%;flex-shrink:0"></span>
+                YouTube
+              </label>
+            </div>
+          </div>
+
+          <!-- Captions -->
+          <div class="card" style="margin-bottom:1.25rem">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
+              <div class="step-label" style="margin-bottom:0"><span class="step-num">4</span> AI captions</div>
+              <div class="lang-toggle">
+                <button class="lang-btn active" data-lang="en" onclick="setLanguage('en', this)">EN</button>
+                <button class="lang-btn" data-lang="ta" onclick="setLanguage('ta', this)">தமிழ்</button>
+              </div>
+            </div>
+            <div id="captionsContainer">
+              <div class="caption-placeholder">
+                <svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="margin:0 auto 0.5rem;color:var(--text-4)"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+                <p>Select platforms above to generate AI captions.</p>
+              </div>
+            </div>
+            <div style="margin-top:1rem">
+              <div style="font-size:0.78rem;color:var(--text-3);margin-bottom:0.5rem;font-family:var(--font-display);font-weight:600;text-transform:uppercase;letter-spacing:0.05em">Hashtags</div>
+              <div class="hashtag-section" id="hashtagSection">
+                <span style="font-size:0.85rem;color:var(--text-4)">Hashtags appear after you select platforms.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Scheduling -->
+          <div class="card" style="margin-bottom:1.25rem">
+            <div class="step-label"><span class="step-num">5</span> Schedule</div>
+            <div class="schedule-opts">
+              <label class="radio-opt">
+                <input type="radio" name="schedule" value="now" checked onchange="toggleSchedule(false)">
+                Post immediately
+              </label>
+              <label class="radio-opt">
+                <input type="radio" name="schedule" value="later" onchange="toggleSchedule(true)">
+                Schedule for later
+              </label>
+            </div>
+            <div id="scheduleFields" class="schedule-fields hidden">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="schedDate">Date</label>
+                  <input type="date" class="input-field" id="schedDate">
+                </div>
+                <div class="form-group">
+                  <label for="schedTime">Time (IST)</label>
+                  <input type="time" class="input-field" id="schedTime">
+                </div>
+              </div>
+              <div class="ai-time-suggestion">
+                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+                <strong>AI suggests:</strong> 6:00 PM IST for maximum reach on selected platforms
+                <button class="btn-ghost btn-sm" onclick="applySuggestedTime()">Apply</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- SMS notification -->
+          <div class="card" style="margin-bottom:1.25rem">
+            <div class="step-label"><span class="step-num">6</span> SMS notification (optional)</div>
+            <div class="form-group" style="margin-bottom:0.5rem">
+              <label for="mobileNum">Mobile number</label>
+              <input type="tel" id="mobileNum" placeholder="+91 XXXXX XXXXX" class="input-field">
+            </div>
+            <label class="checkbox-opt">
+              <input type="checkbox" id="smsOnSuccess" checked>
+              Send SMS confirmation after each post goes live
+            </label>
+          </div>
+
+          <!-- Submit -->
+          <div class="card">
+            <button class="btn-primary btn-lg btn-block" id="submitBtn" onclick="submitPost()">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+              Schedule &amp; publish
+            </button>
+            <p class="submit-note">All posts are reviewed by AI content moderator before publishing.</p>
+          </div>
+        </div>
+
+        <!-- Right: preview -->
+        <div class="create-preview">
+          <div class="preview-header">
+            <h3>Live preview</h3>
+            <div class="preview-tabs" role="group" aria-label="Preview platform">
+              <button class="prev-tab active" onclick="switchPreview('instagram', this)" title="Instagram" aria-label="Preview as Instagram">
+                <span style="font-size:0.9rem">📸</span>
+              </button>
+              <button class="prev-tab" onclick="switchPreview('facebook', this)" title="Facebook" aria-label="Preview as Facebook">
+                <span style="font-size:0.9rem">🟦</span>
+              </button>
+              <button class="prev-tab" onclick="switchPreview('linkedin', this)" title="LinkedIn" aria-label="Preview as LinkedIn">
+                <span style="font-size:0.9rem">🟣</span>
+              </button>
+              <button class="prev-tab" onclick="switchPreview('twitter', this)" title="Twitter/X" aria-label="Preview as Twitter">
+                <span style="font-size:0.9rem">🐦</span>
+              </button>
+            </div>
+          </div>
+          <div class="preview-frame" aria-live="polite" aria-label="Post preview">
+            <div class="preview-screen" id="phoneScreen">
+              <div class="preview-placeholder">
+                <div class="preview-placeholder-icon" aria-hidden="true">
+                  <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                </div>
+                <p>Your post preview<br>will appear here.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── SCHEDULE / CAMPAIGN BUILDER ── -->
+    <div id="tab-schedule" class="tab-content" role="tabpanel" aria-labelledby="navTabSchedule">
+      <div class="page-header">
+        <div>
+          <h1>Content schedule</h1>
+          <p>Plan single posts, campaigns, and recurring content.</p>
+        </div>
+        <div class="page-header-actions">
+          <button class="btn-ghost" onclick="switchTab('create')">Single post</button>
+          <button class="btn-primary" id="campaignToggleBtn" onclick="toggleCampaignBuilder()">
+            <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            New campaign
+          </button>
+        </div>
+      </div>
+
+      <!-- Campaign builder (hidden by default) -->
+      <div id="campaignBuilder" class="card hidden" style="margin-bottom:1.5rem">
+        <div class="campaign-header">
+          <h3>Campaign builder</h3>
+          <button class="btn-ghost btn-sm" onclick="toggleCampaignBuilder()">Cancel</button>
+        </div>
+        <div class="campaign-form">
+          <div class="form-group" style="margin-bottom:0.75rem">
+            <label for="campaignName">Campaign name</label>
+            <input type="text" id="campaignName" placeholder="e.g. Workshop series — June 2025" class="input-field">
+          </div>
+          <div class="campaign-form-row">
+            <div class="form-group" style="margin-bottom:0">
+              <label for="campaignStart">Start date</label>
+              <input type="date" id="campaignStart" class="input-field">
+            </div>
+            <div class="form-group" style="margin-bottom:0">
+              <label for="campaignDays">Number of posts</label>
+              <input type="number" id="campaignDays" min="1" max="60" value="10" class="input-field">
+            </div>
+            <div class="form-group" style="margin-bottom:0">
+              <label for="campaignTime">Default time (IST)</label>
+              <input type="time" id="campaignTime" value="18:00" class="input-field">
+            </div>
+          </div>
+          <div style="margin-top:0.75rem">
+            <label style="font-size:0.82rem;font-weight:600;font-family:var(--font-display);color:var(--text);margin-bottom:0.4rem;display:block">Platforms</label>
+            <div class="platforms-grid" id="campaignPlatforms">
+              <label class="platform-check"><input type="checkbox" name="cplatform" value="instagram"> <span style="width:8px;height:8px;background:var(--ig);border-radius:50%"></span> Instagram</label>
+              <label class="platform-check"><input type="checkbox" name="cplatform" value="facebook">  <span style="width:8px;height:8px;background:var(--fb);border-radius:50%"></span> Facebook</label>
+              <label class="platform-check"><input type="checkbox" name="cplatform" value="linkedin">  <span style="width:8px;height:8px;background:var(--li);border-radius:50%"></span> LinkedIn</label>
+              <label class="platform-check"><input type="checkbox" name="cplatform" value="twitter">   <span style="width:8px;height:8px;background:var(--tw);border-radius:50%"></span> Twitter/X</label>
+            </div>
+          </div>
+        </div>
+        <button class="btn-primary" onclick="generateCampaignSlots()" style="margin-bottom:1rem">
+          Generate post slots
+        </button>
+        <div class="campaign-posts-list" id="campaignPostsList"></div>
+        <div id="campaignActions" class="hidden" style="margin-top:1rem;display:flex;gap:0.5rem">
+          <button class="btn-primary" onclick="saveCampaign()">Save campaign</button>
+          <button class="btn-ghost" onclick="clearCampaign()">Clear all</button>
+        </div>
+      </div>
+
+      <!-- Calendar -->
+      <div class="calendar-wrapper">
+        <div class="calendar-nav">
+          <button class="btn-ghost btn-sm" onclick="changeCalendarMonth(-1)" aria-label="Previous month">← Prev</button>
+          <h3 id="calendarTitle">June 2025</h3>
+          <button class="btn-ghost btn-sm" onclick="changeCalendarMonth(1)" aria-label="Next month">Next →</button>
+        </div>
+        <div class="calendar-grid" id="calendarGrid" role="grid" aria-label="Post calendar"></div>
+      </div>
+    </div>
+
+    <!-- ── POST HISTORY ── -->
+    <div id="tab-history" class="tab-content" role="tabpanel" aria-labelledby="navTabHistory">
+      <div class="page-header">
+        <div>
+          <h1>Post history</h1>
+          <p>All your published, scheduled, and failed posts.</p>
+        </div>
+        <div class="page-header-actions filter-row">
+          <select class="input-field filter-select" id="filterPlatform" onchange="filterHistory()" aria-label="Filter by platform">
+            <option value="">All platforms</option>
+            <option value="instagram">Instagram</option>
+            <option value="facebook">Facebook</option>
+            <option value="linkedin">LinkedIn</option>
+            <option value="twitter">Twitter/X</option>
+          </select>
+          <select class="input-field filter-select" id="filterStatus" onchange="filterHistory()" aria-label="Filter by status">
+            <option value="">All status</option>
+            <option value="published">Published</option>
+            <option value="scheduled">Scheduled</option>
+            <option value="failed">Failed</option>
+          </select>
+        </div>
+      </div>
+      <div id="historyContainer">
+        <div class="empty-state" style="background:var(--bg-2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:3rem">
+          <div class="empty-state-icon">
+            <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+          </div>
+          <h4>No posts yet</h4>
+          <p>Your published and scheduled posts will appear here after you create your first post.</p>
+          <button class="btn-primary btn-sm" onclick="switchTab('create')">Create first post</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── ANALYTICS ── -->
+    <div id="tab-analytics" class="tab-content" role="tabpanel" aria-labelledby="navTabAnalytics">
+      <div class="page-header">
+        <div>
+          <h1>Analytics</h1>
+          <p>Performance across all your platforms.</p>
+        </div>
+        <div class="page-header-actions">
+          <select class="input-field" style="width:auto" id="analyticsRange" aria-label="Date range">
+            <option>Last 30 days</option>
+            <option>Last 7 days</option>
+            <option>Last 90 days</option>
+          </select>
+        </div>
+      </div>
+      <div id="analyticsContainer">
+        <div class="empty-state" style="background:var(--bg-2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:4rem">
+          <div class="empty-state-icon">
+            <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 20V10M9 20V4M14 20v-6M19 20v-9"/></svg>
+          </div>
+          <h4>No analytics data yet</h4>
+          <p>Publish posts across your connected platforms to start seeing engagement metrics, reach, and performance data here.</p>
+          <button class="btn-primary btn-sm" onclick="switchTab('create')">Create a post</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── SETTINGS ── -->
+    <div id="tab-settings" class="tab-content" role="tabpanel" aria-labelledby="navTabSettings">
+      <div class="page-header">
+        <div>
+          <h1>Settings</h1>
+          <p>Manage your platforms, notifications, and preferences.</p>
+        </div>
+      </div>
+      <div class="settings-layout">
+
+        <div class="settings-section">
+          <h3>Connected platforms</h3>
+          <div class="connected-list">
+            <div class="connected-item">
+              <div class="platform-dot" style="background:var(--ig)"></div>
+              <span class="connected-item-name">Instagram</span>
+              <span class="badge badge-gray">Disconnected</span>
+              <button class="btn-primary btn-sm">Connect</button>
+            </div>
+            <div class="connected-item">
+              <div class="platform-dot" style="background:var(--fb)"></div>
+              <span class="connected-item-name">Facebook</span>
+              <span class="badge badge-gray">Disconnected</span>
+              <button class="btn-primary btn-sm">Connect</button>
+            </div>
+            <div class="connected-item">
+              <div class="platform-dot" style="background:var(--li)"></div>
+              <span class="connected-item-name">LinkedIn</span>
+              <span class="badge badge-gray">Disconnected</span>
+              <button class="btn-primary btn-sm">Connect</button>
+            </div>
+            <div class="connected-item">
+              <div class="platform-dot" style="background:var(--tw)"></div>
+              <span class="connected-item-name">Twitter/X</span>
+              <span class="badge badge-gray">Disconnected</span>
+              <button class="btn-primary btn-sm">Connect</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>SMS notifications</h3>
+          <div class="form-group">
+            <label for="settingsMobile">Mobile number</label>
+            <input type="tel" id="settingsMobile" placeholder="+91 XXXXX XXXXX" class="input-field">
+          </div>
+          <label class="checkbox-opt"><input type="checkbox" checked> Notify on successful post</label>
+          <label class="checkbox-opt"><input type="checkbox" checked> Notify on failed post</label>
+          <label class="checkbox-opt"><input type="checkbox"> Daily summary SMS</label>
+        </div>
+
+        <div class="settings-section">
+          <h3>AI preferences</h3>
+          <div class="form-group">
+            <label for="settingsLang">Default caption language</label>
+            <select class="input-field" id="settingsLang">
+              <option>English</option>
+              <option>Tamil (தமிழ்)</option>
+              <option>Both</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="settingsTone">Brand tone</label>
+            <select class="input-field" id="settingsTone">
+              <option>Professional</option>
+              <option>Casual &amp; friendly</option>
+              <option>Promotional</option>
+              <option>Inspirational</option>
+            </select>
+          </div>
+          <label class="checkbox-opt"><input type="checkbox" checked> Enable AI content moderation</label>
+          <label class="checkbox-opt"><input type="checkbox" checked> Auto-retry failed posts (max 3 attempts)</label>
+        </div>
+
+        <div class="settings-section">
+          <h3>Account</h3>
+          <div class="form-group">
+            <label>Name</label>
+            <p id="settingsName" style="font-size:0.9rem;color:var(--text);padding:0.35rem 0">—</p>
+          </div>
+          <div class="form-group">
+            <label>Email</label>
+            <p id="settingsEmail" style="font-size:0.9rem;color:var(--text-2);padding:0.35rem 0">—</p>
+          </div>
+          <button class="btn-danger" onclick="logout()">Sign out</button>
+        </div>
+
+        <button class="btn-primary" onclick="showToast('Settings saved.', 'success')">Save settings</button>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- ─── SUCCESS MODAL ─── -->
+<div id="successModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-box">
+    <div class="modal-icon" aria-hidden="true">🎉</div>
+    <h2 id="modalTitle">Post scheduled!</h2>
+    <p>Your post has been queued and will be published at the scheduled time. You'll receive an SMS confirmation after each platform publishes successfully.</p>
+    <div class="modal-details">
+      <div class="modal-detail-row"><span>Platforms</span><span id="modalPlatforms">—</span></div>
+      <div class="modal-detail-row"><span>Schedule</span><span id="modalSchedule">—</span></div>
+      <div class="modal-detail-row"><span>SMS alert</span><span id="modalSMS">—</span></div>
+    </div>
+    <button class="btn-primary btn-block" onclick="closeModal()">Back to dashboard</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,333 @@
+{
+  "name": "AutoSocial — Social Posting",
+  "active": true,
+  "description": "Core publishing pipeline. Triggered by scheduler (APScheduler in FastAPI) or caption-generation workflow. Fetches post + captions + OAuth tokens from MySQL via FastAPI, then fans out to each platform in parallel. Writes results back to MySQL. Triggers sms-notification on success/failure.",
+  "nodes": [
+
+    {
+      "id": "webhook-trigger",
+      "name": "Webhook: Post Publish Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 400],
+      "webhookId": "social-posting",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "social-posting",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "notes": "Payload: { post_id, user_id, triggered_by: 'scheduler'|'manual'|'caption_workflow' }"
+    },
+
+    {
+      "id": "fetch-post-payload",
+      "name": "FastAPI: Fetch Full Post Payload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [460, 400],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://thesis-coastline-kung.ngrok-free.dev/api/v1/internal/post-publish-payload/{{ $json.body.post_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-Secret", "value": "=change_me_internal_key" }
+          ]
+        },
+        "options": { "timeout": 10000 }
+      },
+      "notes": "FastAPI internal endpoint returns: { post, captions{platform→text}, accounts[{platform, access_token, platform_user_id, page_id}], user }"
+    },
+
+    {
+      "id": "validate-post-ready",
+      "name": "Validate Post Is Ready",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 400],
+      "parameters": {
+        "jsCode": "const { post, captions, accounts } = $input.item.json;\n\nif (!post) throw new Error(`Post ${$('Webhook: Post Publish Request').item.json.body.post_id} not found`);\nif (post.status === 'published') throw new Error('Post already published — skipping duplicate execution');\nif (!accounts || accounts.length === 0) throw new Error('No connected social accounts for this post');\nif (!captions || Object.keys(captions).length === 0) throw new Error('No captions found — run caption generation first');\n\n// Fan out: one item per connected account\nreturn accounts.map(account => ({\n  json: {\n    post_id:         post.id,\n    user_id:         post.user_id,\n    platform:        account.platform,\n    access_token:    account.access_token,\n    platform_user_id: account.platform_user_id,\n    page_id:         account.page_id,\n    social_account_id: account.id,\n    caption:         captions[account.platform] || captions['instagram'] || Object.values(captions)[0],\n    media_urls:      post.media_urls || [],\n    hashtags:        post.hashtags || [],\n    user_email:      $input.item.json.user?.email,\n    user_name:       $input.item.json.user?.full_name,\n    user_phone:      $input.item.json.user?.phone\n  }\n}));"
+      }
+    },
+
+    {
+      "id": "route-platform",
+      "name": "Route by Platform",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [900, 400],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": { "conditions": [{ "leftValue": "={{ $json.platform }}", "rightValue": "instagram", "operator": { "type": "string", "operation": "equals" } }] },
+              "renameOutput": true, "outputKey": "instagram"
+            },
+            {
+              "conditions": { "conditions": [{ "leftValue": "={{ $json.platform }}", "rightValue": "facebook", "operator": { "type": "string", "operation": "equals" } }] },
+              "renameOutput": true, "outputKey": "facebook"
+            },
+            {
+              "conditions": { "conditions": [{ "leftValue": "={{ $json.platform }}", "rightValue": "linkedin", "operator": { "type": "string", "operation": "equals" } }] },
+              "renameOutput": true, "outputKey": "linkedin"
+            },
+            {
+              "conditions": { "conditions": [{ "leftValue": "={{ $json.platform }}", "rightValue": "twitter", "operator": { "type": "string", "operation": "equals" } }] },
+              "renameOutput": true, "outputKey": "twitter"
+            }
+          ]
+        }
+      }
+    },
+
+    {
+      "id": "post-instagram",
+      "name": "Instagram: Publish Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 180],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v19.0/{{ $json.platform_user_id }}/media",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"image_url\": \"{{ ($json.media_urls || [])[0] || '' }}\",\n  \"caption\": {{ JSON.stringify($json.caption + '\\n\\n' + ($json.hashtags || []).map(h => '#' + h).join(' ')) }},\n  \"access_token\": \"{{ $json.access_token }}\"\n}",
+        "options": { "timeout": 30000 }
+      },
+      "notes": "Step 1 of 2: Create media container. Step 2 (publish) handled in next node."
+    },
+
+    {
+      "id": "instagram-publish-container",
+      "name": "Instagram: Publish Container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1340, 180],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v19.0/{{ $('Post-Instagram').item.json.platform_user_id }}/media_publish",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"creation_id\": \"{{ $json.id }}\",\n  \"access_token\": \"{{ $('Post-Instagram').item.json.access_token }}\"\n}",
+        "options": { "timeout": 30000 }
+      }
+    },
+
+    {
+      "id": "post-facebook",
+      "name": "Facebook: Publish Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 340],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v19.0/{{ $json.page_id || $json.platform_user_id }}/feed",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"message\": {{ JSON.stringify($json.caption) }},\n  \"link\": \"{{ ($json.media_urls || [])[0] || '' }}\",\n  \"access_token\": \"{{ $json.access_token }}\"\n}",
+        "options": { "timeout": 30000 }
+      }
+    },
+
+    {
+      "id": "post-linkedin",
+      "name": "LinkedIn: Publish Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 500],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.linkedin.com/v2/ugcPosts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $json.access_token }}" },
+            { "name": "Content-Type",  "value": "application/json" },
+            { "name": "X-Restli-Protocol-Version", "value": "2.0.0" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"author\": \"urn:li:person:{{ $json.platform_user_id }}\",\n  \"lifecycleState\": \"PUBLISHED\",\n  \"specificContent\": {\n    \"com.linkedin.ugc.ShareContent\": {\n      \"shareCommentary\": { \"text\": {{ JSON.stringify($json.caption) }} },\n      \"shareMediaCategory\": \"{{ ($json.media_urls || []).length > 0 ? 'IMAGE' : 'NONE' }}\",\n      \"media\": {{ ($json.media_urls || []).length > 0 ? JSON.stringify([{ \"status\": \"READY\", \"originalUrl\": $json.media_urls[0] }]) : '[]' }}\n    }\n  },\n  \"visibility\": { \"com.linkedin.ugc.MemberNetworkVisibility\": \"PUBLIC\" }\n}",
+        "options": { "timeout": 30000 }
+      }
+    },
+
+    {
+      "id": "post-twitter",
+      "name": "Twitter/X: Publish Tweet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 660],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twitter.com/2/tweets",
+        "authentication": "oAuth1Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": {{ JSON.stringify($json.caption.substring(0, 270)) }}\n}",
+        "options": { "timeout": 20000 }
+      },
+      "credentials": {
+        "oAuth1Api": { "id": "twitter-oauth", "name": "Twitter OAuth" }
+      }
+    },
+
+    {
+      "id": "normalize-results",
+      "name": "Normalize Platform Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 400],
+      "parameters": {
+        "jsCode": "// Collect result from whichever platform branch ran\nconst item = $input.item.json;\nconst platform = item.platform\n  || $('Route by Platform').item.json.platform;\n\n// Extract the platform post ID from the response\nlet platform_post_id = null;\nlet post_url = null;\n\nif (platform === 'instagram' && item.id) {\n  platform_post_id = item.id;\n  post_url = `https://www.instagram.com/p/${item.id}/`;\n} else if (platform === 'facebook' && item.id) {\n  platform_post_id = item.id;\n  post_url = `https://www.facebook.com/${item.id}`;\n} else if (platform === 'linkedin' && item.id) {\n  platform_post_id = item.id;\n  post_url = `https://www.linkedin.com/feed/update/${item.id}`;\n} else if (platform === 'twitter' && item.data?.id) {\n  platform_post_id = item.data.id;\n  post_url = `https://twitter.com/i/web/status/${item.data.id}`;\n}\n\nconst succeeded = !!platform_post_id;\n\nreturn [{\n  json: {\n    post_id:           item.post_id,\n    user_id:           item.user_id,\n    social_account_id: item.social_account_id,\n    platform,\n    status:            succeeded ? 'success' : 'failed',\n    platform_post_id,\n    post_url,\n    user_email:        item.user_email,\n    user_name:         item.user_name,\n    user_phone:        item.user_phone,\n    error_message:     succeeded ? null : JSON.stringify(item)\n  }\n}];"
+      }
+    },
+
+    {
+      "id": "save-result-db",
+      "name": "FastAPI: Save Post Result to MySQL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1780, 400],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://thesis-coastline-kung.ngrok-free.dev/api/v1/internal/post-results",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-Secret", "value": "=change_me_internal_key" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"post_id\":           {{ $json.post_id }},\n  \"social_account_id\": {{ $json.social_account_id }},\n  \"platform\":          \"{{ $json.platform }}\",\n  \"status\":            \"{{ $json.status }}\",\n  \"platform_post_id\":  {{ $json.platform_post_id ? JSON.stringify($json.platform_post_id) : 'null' }},\n  \"platform_post_url\": {{ $json.post_url ? JSON.stringify($json.post_url) : 'null' }},\n  \"error_message\":     {{ $json.error_message ? JSON.stringify($json.error_message) : 'null' }}\n}",
+        "options": { "timeout": 8000 }
+      }
+    },
+
+    {
+      "id": "update-post-status",
+      "name": "FastAPI: Update Post Status → Published",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [2000, 400],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://thesis-coastline-kung.ngrok-free.dev/api/v1/internal/posts/{{ $json.post_id }}/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-Secret", "value": "=change_me_internal_key" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"status\": \"{{ $json.status === 'success' ? 'published' : 'failed' }}\",\n  \"published_at\": \"{{ new Date().toISOString() }}\"\n}"
+      }
+    },
+
+    {
+      "id": "trigger-notification",
+      "name": "Trigger: SMS Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [2220, 400],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://keerthiiii.app.n8n.cloud/webhook/sms-notification",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"user_id\":    {{ $json.user_id }},\n  \"user_phone\": \"{{ $json.user_phone }}\",\n  \"user_email\": \"{{ $json.user_email }}\",\n  \"user_name\":  \"{{ $json.user_name }}\",\n  \"event\":      \"{{ $json.status === 'success' ? 'post_published' : 'post_failed' }}\",\n  \"platform\":   \"{{ $json.platform }}\",\n  \"post_id\":    {{ $json.post_id }},\n  \"post_url\":   {{ $json.post_url ? JSON.stringify($json.post_url) : 'null' }},\n  \"error\":      {{ $json.error_message ? JSON.stringify($json.error_message) : 'null' }}\n}"
+      }
+    },
+
+    {
+      "id": "webhook-response",
+      "name": "Respond to Caller",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2220, 240],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"post_id\": {{ $('Webhook: Post Publish Request').item.json.body.post_id }},\n  \"status\": \"publishing_initiated\"\n}",
+        "options": { "responseCode": 202 }
+      },
+      "notes": "Responds 202 Accepted immediately — publishing happens async via parallel branches above."
+    }
+
+  ],
+
+  "connections": {
+    "Webhook: Post Publish Request": {
+      "main": [
+        [{ "node": "Respond to Caller", "type": "main", "index": 0 }],
+        [{ "node": "FastAPI: Fetch Full Post Payload", "type": "main", "index": 0 }]
+      ]
+    },
+    "FastAPI: Fetch Full Post Payload": {
+      "main": [[{ "node": "Validate Post Is Ready", "type": "main", "index": 0 }]]
+    },
+    "Validate Post Is Ready": {
+      "main": [[{ "node": "Route by Platform", "type": "main", "index": 0 }]]
+    },
+    "Route by Platform": {
+      "instagram": [[{ "node": "Instagram: Publish Post",       "type": "main", "index": 0 }]],
+      "facebook":  [[{ "node": "Facebook: Publish Post",        "type": "main", "index": 0 }]],
+      "linkedin":  [[{ "node": "LinkedIn: Publish Post",        "type": "main", "index": 0 }]],
+      "twitter":   [[{ "node": "Twitter/X: Publish Tweet",      "type": "main", "index": 0 }]]
+    },
+    "Instagram: Publish Post": {
+      "main": [[{ "node": "Instagram: Publish Container", "type": "main", "index": 0 }]]
+    },
+    "Instagram: Publish Container": {
+      "main": [[{ "node": "Normalize Platform Results", "type": "main", "index": 0 }]]
+    },
+    "Facebook: Publish Post": {
+      "main": [[{ "node": "Normalize Platform Results", "type": "main", "index": 0 }]]
+    },
+    "LinkedIn: Publish Post": {
+      "main": [[{ "node": "Normalize Platform Results", "type": "main", "index": 0 }]]
+    },
+    "Twitter/X: Publish Tweet": {
+      "main": [[{ "node": "Normalize Platform Results", "type": "main", "index": 0 }]]
+    },
+    "Normalize Platform Results": {
+      "main": [[{ "node": "FastAPI: Save Post Result to MySQL", "type": "main", "index": 0 }]]
+    },
+    "FastAPI: Save Post Result to MySQL": {
+      "main": [[{ "node": "FastAPI: Update Post Status → Published", "type": "main", "index": 0 }]]
+    },
+    "FastAPI: Update Post Status → Published": {
+      "main": [[{ "node": "Trigger: SMS Notification", "type": "main", "index": 0 }]]
+    }
+  },
+
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "retry-handler"
+  },
+
+  "meta": {
+    "instanceId": "autosocial-n8n-prod"
+  }
+}
